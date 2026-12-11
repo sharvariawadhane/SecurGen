@@ -38,6 +38,7 @@ public class DockerDeploymentService {
                 "--label", "com.securigen.honeypot-id=" + honeypotId,
                 "--env", "HONEYPOT_ID=" + honeypotId,
                 "--env", "HONEYPOT_PROFILE=" + profileId,
+                "--env", "HONEYPOT_TRUST_PROXY=1",
                 "-p", "127.0.0.1:" + hostPort + ":8080",
                 imageName
         ).trim();

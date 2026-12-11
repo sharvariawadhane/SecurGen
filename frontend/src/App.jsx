@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
+import {
+  buildAttackInvestigations,
+  getAttackIntent,
+  getTimelineWindow,
+} from "./attackInsights.js";
 import "./App.css";
 
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api";
+
+function formatTimestamp(timestamp) {
+  return timestamp ? new Date(timestamp).toLocaleString() : "Time unavailable";
+}
 
 function App() {
   const [honeypots, setHoneypots] = useState([]);
@@ -16,6 +25,7 @@ function App() {
   const [eventSearch, setEventSearch] = useState("");
   const [attackTypeFilter, setAttackTypeFilter] = useState("ALL");
   const [severityFilter, setSeverityFilter] = useState("ALL");
+  const [investigationLimit, setInvestigationLimit] = useState(12);
   const [form, setForm] = useState({
     name: "",
     type: "WEB",
@@ -158,28 +168,25 @@ function App() {
     }
   };
 
-  const sequencesById = new Map();
-  attacks.forEach((attack) => {
-    const key = attack.sessionId || `${attack.honeypotId}-${attack.sourceIp}`;
-    if (!sequencesById.has(key)) sequencesById.set(key, []);
-    sequencesById.get(key).push(attack);
-  });
-  const sequences = Array.from(sequencesById.entries())
-    .map(([id, events]) => ({
-      id,
-      events: events.slice().sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp)),
-    }))
-    .sort((a, b) => new Date(b.events[b.events.length - 1]?.timestamp) - new Date(a.events[a.events.length - 1]?.timestamp))
-    .slice(0, 5);
-  const visibleAttacks = attacks.filter((attack) => {
-    const search = eventSearch.trim().toLowerCase();
-    const matchesSearch = !search || [attack.path, attack.sourceIp, attack.userAgent]
-      .some((value) => value?.toLowerCase().includes(search));
-    const matchesType = attackTypeFilter === "ALL" || attack.attackType === attackTypeFilter;
-    const matchesSeverity = severityFilter === "ALL" || attack.severity === severityFilter;
-    return matchesSearch && matchesType && matchesSeverity;
-  });
-  const attackTypes = Array.from(new Set(attacks.map((attack) => attack.attackType).filter(Boolean))).sort();
+  const { investigations, campaigns } = buildAttackInvestigations(attacks);
+  const visibleInvestigations = investigations.filter((investigation) =>
+    investigation.events.some((attack) => {
+      const search = eventSearch.trim().toLowerCase();
+      const matchesSearch = !search || [attack.path, attack.sourceIp, attack.userAgent]
+        .some((value) => value?.toLowerCase().includes(search));
+      const matchesType = attackTypeFilter === "ALL"
+        || (attack.attackType || "UNCLASSIFIED") === attackTypeFilter;
+      const matchesSeverity = severityFilter === "ALL" || attack.severity === severityFilter;
+      return matchesSearch && matchesType && matchesSeverity;
+    })
+  );
+  const attackTypes = Array.from(
+    new Set(attacks.map((attack) => attack.attackType || "UNCLASSIFIED")),
+  ).sort();
+  const observedSources = new Set(investigations.map((investigation) => investigation.sourceIp)).size;
+  const highRiskInvestigations = investigations.filter(
+    (investigation) => ["HIGH", "CRITICAL"].includes(investigation.severity),
+  ).length;
 
   return (
     <div className="app">
@@ -214,42 +221,6 @@ function App() {
             <span className="stat-title">High / Critical risk</span>
             <strong>{attacks.filter((attack) => ["HIGH", "CRITICAL"].includes(attack.severity)).length}</strong>
           </div>
-        </section>
-
-        <section className="section">
-          <div className="section-header">
-            <div>
-              <h2>Attacker Sequences</h2>
-              <p>Requests grouped by source and 30-minute activity window</p>
-            </div>
-          </div>
-          {sequences.length === 0 ? (
-            <div className="empty-state">Sequences will appear when honeypot events are captured.</div>
-          ) : (
-            <div className="sequence-grid">
-              {sequences.map((sequence) => {
-                const latest = sequence.events[sequence.events.length - 1];
-                return (
-                  <article className="sequence-card" key={sequence.id}>
-                    <div className="sequence-heading">
-                      <strong>{latest.sourceIp || "Unknown source"}</strong>
-                      <span>{sequence.events.length} event{sequence.events.length === 1 ? "" : "s"}</span>
-                    </div>
-                    <ol>
-                      {sequence.events.slice(-5).map((event) => (
-                        <li key={event.id}>
-                          <span className={`severity severity-${(event.severity || "low").toLowerCase()}`}>
-                            {event.attackType || "UNCLASSIFIED"}
-                          </span>
-                          <span>{event.path}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  </article>
-                );
-              })}
-            </div>
-          )}
         </section>
 
         <section className="section">
@@ -318,9 +289,22 @@ function App() {
           <div className="section-header">
             <div>
               <h2>Recent Attacks</h2>
-              <p>Activity captured by your honeypots</p>
+              <p>Evidence-based investigations of source, intent, sequence, risk, and response</p>
             </div>
           </div>
+
+          <div className="investigation-overview">
+            <div><span>Observed sources</span><strong>{observedSources}</strong></div>
+            <div><span>Source sessions</span><strong>{investigations.length}</strong></div>
+            <div><span>Potential cross-source patterns</span><strong>{campaigns.length}</strong></div>
+            <div><span>High / critical sessions</span><strong>{highRiskInvestigations}</strong></div>
+          </div>
+          <p className="investigation-caveat">
+            IP addresses and user agents are observable signals, not person identities. Risk scores are
+            rule-based, not probabilities. Cross-source campaign matches are heuristic and not proof of
+            a common operator. Request bodies and passwords are not captured, so intent is inferred from
+            available request metadata and detection rules.
+          </p>
 
           {attacks.length === 0 ? (
             <div className="empty-state">No attacks captured yet.</div>
@@ -339,7 +323,7 @@ function App() {
                   onChange={(event) => setAttackTypeFilter(event.target.value)}
                 >
                   <option value="ALL">All classifications</option>
-                  {attackTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                  {attackTypes.map((type) => <option key={type} value={type}>{type.replaceAll("_", " ")}</option>)}
                 </select>
                 <select
                   aria-label="Filter by severity"
@@ -352,44 +336,190 @@ function App() {
                   ))}
                 </select>
               </div>
-              {visibleAttacks.length === 0 ? (
+              {visibleInvestigations.length === 0 ? (
                 <div className="empty-state">No events match these filters.</div>
               ) : (
-                <div className="attack-table">
-                  <div className="attack-row attack-header">
-                    <span>Type / Risk</span><span>Request</span><span>Source IP</span><span>Status</span><span>Time / Analysis</span>
+                <>
+                  <p className="investigation-caveat">
+                    Showing {Math.min(investigationLimit, visibleInvestigations.length)} of {visibleInvestigations.length} matching source sessions.
+                  </p>
+                  <div className="investigation-list">
+                    {visibleInvestigations.slice(0, investigationLimit).map((investigation) => {
+                      const timeline = getTimelineWindow(investigation);
+                      const firstSignal = investigation.firstSignalIndex === null
+                        ? null
+                        : investigation.events[investigation.firstSignalIndex];
+
+                      return (
+                        <article className="investigation-card" key={investigation.id}>
+                          <div className="investigation-card-header">
+                            <div className="investigation-source">
+                              <span className="investigation-eyebrow">
+                                OBSERVED SOURCE{investigation.honeypotId ? ` · HONEYPOT ${investigation.honeypotId}` : ""}
+                              </span>
+                              <h3>{investigation.sourceIp}</h3>
+                              <p title={investigation.userAgents.join("\n")}>
+                                {investigation.userAgents.length > 1
+                                  ? `${investigation.userAgents.length} user agents observed`
+                                  : investigation.userAgents[0] || "User agent not reported"}
+                              </p>
+                              {investigation.userAgents.length > 1 && (
+                                <details className="user-agent-details">
+                                  <summary>View observed user agents</summary>
+                                  <ul>
+                                    {investigation.userAgents.map((userAgent) => (
+                                      <li key={userAgent}>{userAgent}</li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              )}
+                            </div>
+                            <div className="investigation-risk">
+                              <span className={`severity severity-${investigation.severity.toLowerCase()}`}>
+                                {investigation.severity}
+                              </span>
+                              <strong>{investigation.riskScore}/100</strong>
+                              <small>highest rule-based score</small>
+                            </div>
+                          </div>
+
+                          <div className="investigation-facts">
+                            <div className="investigation-fact">
+                              <span>Likely intent</span>
+                              <strong>{investigation.primaryType.replaceAll("_", " ")}</strong>
+                              <p>{getAttackIntent(investigation.primaryType)}</p>
+                            </div>
+                            <div className="investigation-fact">
+                              <span>Observed sequence</span>
+                              <strong>{investigation.events.length} requests</strong>
+                              <p>
+                                {firstSignal
+                                  ? `${investigation.beforeFirstSignal} before and ${investigation.afterFirstSignal} after the first classified signal`
+                                  : "No rule-matched attack signal; showing the first observed request"}
+                              </p>
+                            </div>
+                            <div className="investigation-fact">
+                              <span>Activity window</span>
+                              <strong>{formatTimestamp(investigation.firstSeen)}</strong>
+                              <p>Last observed {formatTimestamp(investigation.lastSeen)}</p>
+                            </div>
+                          </div>
+
+                          <div className="investigation-analysis">
+                            <section className="investigation-panel">
+                              <h4>What this activity suggests</h4>
+                              <ul>
+                                {investigation.insights.map((insight) => <li key={insight}>{insight}</li>)}
+                              </ul>
+                            </section>
+                            <section className="investigation-panel">
+                              <h4>Recommended administrator actions</h4>
+                              {investigation.recommendations.length ? (
+                                <ul>
+                                  {investigation.recommendations.map((recommendation) => (
+                                    <li key={recommendation}>{recommendation}</li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p>Review the request sequence and preserve relevant telemetry.</p>
+                              )}
+                            </section>
+                          </div>
+
+                          <section className="campaign-panel">
+                            <h4>Campaign correlation</h4>
+                            {investigation.relatedCampaigns.length ? (
+                              <>
+                                {investigation.relatedCampaigns.map((campaign) => (
+                                  <div className="campaign-match" key={campaign.id}>
+                                    <strong>Potentially related pattern · {campaign.eventCount} matching requests</strong>
+                                    <p>
+                                      {campaign.attackType.replaceAll("_", " ")} on {campaign.route}; observed
+                                      sources: {campaign.sourceIps.join(", ")}.
+                                    </p>
+                                  </div>
+                                ))}
+                                <small>
+                                  Match based on honeypot, method, route, detection type, user agent, and a
+                                  30-minute window. This is a lead for review, not attribution.
+                                </small>
+                              </>
+                            ) : (
+                              <p>No matching multi-source pattern in the current event sample.</p>
+                            )}
+                          </section>
+
+                          <details className="investigation-timeline">
+                            <summary>
+                              Activity timeline ({investigation.events.length} requests)
+                              {firstSignal
+                                ? ` · first classified signal: ${firstSignal.attackType}`
+                                : " · no classified signal"}
+                            </summary>
+                            {timeline.omittedBefore > 0 && (
+                              <p className="timeline-omitted">{timeline.omittedBefore} earlier requests omitted from this view.</p>
+                            )}
+                            <ol>
+                              {timeline.events.map((attack) => {
+                                const eventIndex = investigation.events.indexOf(attack);
+                                const position = investigation.firstSignalIndex === null
+                                  ? (eventIndex === 0 ? "FIRST OBSERVED" : "UNCLASSIFIED")
+                                  : eventIndex === investigation.firstSignalIndex
+                                    ? "FIRST CLASSIFIED SIGNAL"
+                                    : eventIndex < investigation.firstSignalIndex
+                                      ? "BEFORE FIRST SIGNAL"
+                                      : "AFTER FIRST SIGNAL";
+                                const type = attack.attackType || "UNCLASSIFIED";
+
+                                return (
+                                  <li className="timeline-event" key={attack.id}>
+                                    <time>{formatTimestamp(attack.timestamp)}</time>
+                                    <div className="timeline-event-body">
+                                      <div className="timeline-event-heading">
+                                        <span className={`severity severity-${(attack.severity || "low").toLowerCase()}`}>
+                                          {type.replaceAll("_", " ")}
+                                        </span>
+                                        <span className="timeline-position">{position}</span>
+                                      </div>
+                                      <p className="timeline-path">
+                                        <strong>{attack.method}</strong> {attack.path}
+                                      </p>
+                                      <small>
+                                        HTTP {attack.statusCode ?? "—"} · {getAttackIntent(type)}
+                                      </small>
+                                      {attack.summary ? (
+                                        <p className="timeline-summary">{attack.summary}</p>
+                                      ) : (
+                                        <button
+                                          className="summary-button"
+                                          onClick={() => summarizeAttack(attack.id)}
+                                          disabled={summarizing !== null}
+                                        >
+                                          {summarizing === attack.id ? "Summarizing..." : "Summarize with local LLM"}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ol>
+                            {timeline.omittedAfter > 0 && (
+                              <p className="timeline-omitted">{timeline.omittedAfter} later requests omitted from this view.</p>
+                            )}
+                          </details>
+                        </article>
+                      );
+                    })}
                   </div>
-                  {visibleAttacks.slice(0, 20).map((attack) => (
-                    <div className="attack-row" key={attack.id}>
-                      <span>
-                        <span className={`severity severity-${(attack.severity || "low").toLowerCase()}`}>
-                          {attack.attackType || "UNCLASSIFIED"}
-                        </span>
-                        <strong className="risk-score">{attack.riskScore ?? 0}/100</strong>
-                      </span>
-                      <span className="path"><strong>{attack.method}</strong> {attack.path}</span>
-                      <span>{attack.sourceIp}</span>
-                      <span className={attack.statusCode >= 400 ? "status-danger" : "status-success"}>
-                        {attack.statusCode || "—"}
-                      </span>
-                      <span className="event-analysis">
-                        <time>{attack.timestamp ? new Date(attack.timestamp).toLocaleString() : "—"}</time>
-                        {attack.summary ? (
-                          <small>{attack.summary}</small>
-                        ) : (
-                          <button
-                            className="summary-button"
-                            onClick={() => summarizeAttack(attack.id)}
-                            disabled={summarizing !== null}
-                          >
-                            {summarizing === attack.id ? "Summarizing..." : "Summarize with LLM"}
-                          </button>
-                        )}
-                        {attack.recommendation && <small className="recommendation">{attack.recommendation}</small>}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                  {visibleInvestigations.length > investigationLimit && (
+                    <button
+                      className="more-investigations-button"
+                      onClick={() => setInvestigationLimit((limit) => limit + 12)}
+                    >
+                      Show 12 more investigations
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}

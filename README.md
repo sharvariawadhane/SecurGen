@@ -2,6 +2,8 @@
 
 SecuriGen is a defensive, Docker-based web honeypot prototype. It uses deterministic decoy profiles, records structured request metadata, classifies common probe patterns with transparent rules, and optionally summarizes individual events with a local Ollama model.
 
+The Recent Attacks view groups the latest 200 events into source sessions and presents observed IP/user-agent signals, rule-matched intent and risk, request chronology, administrator recommendations, and evidence-based observations. Cross-source campaign links are heuristic matches on the same honeypot, detection type, method, route, and user agent within 30 minutes; they are leads for review, not attribution.
+
 ## Local requirements
 
 - Java 21
