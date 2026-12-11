@@ -23,6 +23,7 @@ public class DockerLogService {
                 "docker", "ps", "-a",
                 "--filter", "label=com.securigen.project=securigen",
                 "--filter", "label=com.securigen.managed=true",
+                "--filter", "name=^/securigen-honeypot-[0-9]+$",
                 "--format", "{{.ID}}|{{.Names}}");
         Map<Long, String> containerIdsByHoneypotId = new LinkedHashMap<>();
         for (String container : containers) {

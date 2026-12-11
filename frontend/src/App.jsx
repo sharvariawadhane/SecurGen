@@ -295,12 +295,18 @@ function App() {
                     <div><span>Container</span><strong>{honeypot.containerId || "Not deployed"}</strong></div>
                   </div>
 
+                  {honeypot.publicUrl && (
+                    <a className="public-url" href={honeypot.publicUrl} target="_blank" rel="noreferrer">
+                      Public decoy URL: {honeypot.publicUrl}
+                    </a>
+                  )}
+
                   <button
                     className="deploy-button"
                     onClick={() => deployHoneypot(honeypot.id)}
                     disabled={deploying || honeypot.status === "RUNNING"}
                   >
-                    {honeypot.status === "RUNNING" ? "Running" : deploying ? "Deploying..." : "Deploy"}
+                    {honeypot.status === "RUNNING" ? "Running" : deploying ? "Deploying..." : "Deploy & expose"}
                   </button>
                 </div>
               ))}

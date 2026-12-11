@@ -27,6 +27,8 @@ public class Honeypot {
 
     private String generatedFile;
 
+    private String publicUrl;
+
     private LocalDateTime createdAt;
 
     public Honeypot() {
@@ -91,6 +93,10 @@ public class Honeypot {
     public String getGeneratedFile() { return generatedFile; }
 
     public void setGeneratedFile(String generatedFile) { this.generatedFile = generatedFile; }
+
+    public String getPublicUrl() { return publicUrl; }
+
+    public void setPublicUrl(String publicUrl) { this.publicUrl = publicUrl; }
 
     public LocalDateTime getCreatedAt() {
         return createdAt;

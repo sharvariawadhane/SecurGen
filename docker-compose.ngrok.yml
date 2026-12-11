@@ -1,0 +1,60 @@
+services:
+  honeypot:
+    build:
+      context: ./backend/honeypots/web
+    image: securigen-public-honeypot:local
+    environment:
+      HONEYPOT_ID: ${HONEYPOT_ID:-ngrok-pilot}
+      HONEYPOT_PROFILE: ${HONEYPOT_PROFILE:-SIM-CVE-2021-44228}
+      HONEYPOT_TRUST_PROXY: "1"
+    labels:
+      com.securigen.project: securigen
+      com.securigen.managed: "true"
+      com.securigen.honeypot-id: ${HONEYPOT_ID:-ngrok-pilot}
+    networks:
+      - isolated
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  ngrok:
+    build:
+      context: ./ngrok
+    image: securigen-ngrok-agent:local
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?Set NGROK_AUTHTOKEN outside the project or in an ignored .env file}
+    depends_on:
+      - honeypot
+    networks:
+      - isolated
+      - egress
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+      - /var/lib/ngrok:rw,noexec,nosuid,size=1m
+
+networks:
+  isolated:
+    internal: true
+  egress:
+    driver: bridge

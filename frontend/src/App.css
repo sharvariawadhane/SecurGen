@@ -224,6 +224,14 @@ button {
   font-size: 13px;
 }
 
+.public-url {
+  display: block;
+  margin-top: 16px;
+  color: #60a5fa;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 /* Empty state */
 
 .empty-state {
