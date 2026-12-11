@@ -148,6 +148,35 @@ function App() {
     }
   };
 
+  const redeployHoneypot = async (honeypotId) => {
+    const confirmed = window.confirm(
+      "Redeploy this honeypot with the latest settings? Pending Docker logs will be ingested first, then its container and public tunnel will be recreated.",
+    );
+    if (!confirmed) return;
+
+    try {
+      setDeploying(true);
+      setError("");
+
+      const ingestionResponse = await fetch(`${API}/attack-logs`);
+      if (!ingestionResponse.ok) {
+        throw new Error("Could not ingest pending attack logs before redeployment.");
+      }
+      await ingestionResponse.json();
+
+      const response = await fetch(`${API}/honeypots/${honeypotId}/deploy`, {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error(await response.text());
+      await fetchData();
+    } catch (err) {
+      console.error("Honeypot redeployment failed:", err);
+      setError(err.message || "Honeypot redeployment failed.");
+    } finally {
+      setDeploying(false);
+    }
+  };
+
   const summarizeAttack = async (attackId) => {
     try {
       setSummarizing(attackId);
@@ -272,13 +301,23 @@ function App() {
                     </a>
                   )}
 
-                  <button
-                    className="deploy-button"
-                    onClick={() => deployHoneypot(honeypot.id)}
-                    disabled={deploying || honeypot.status === "RUNNING"}
-                  >
-                    {honeypot.status === "RUNNING" ? "Running" : deploying ? "Deploying..." : "Deploy & expose"}
-                  </button>
+                  {honeypot.status === "RUNNING" ? (
+                    <button
+                      className="deploy-button redeploy-button"
+                      onClick={() => redeployHoneypot(honeypot.id)}
+                      disabled={deploying}
+                    >
+                      {deploying ? "Redeploying..." : "Redeploy with latest settings"}
+                    </button>
+                  ) : (
+                    <button
+                      className="deploy-button"
+                      onClick={() => deployHoneypot(honeypot.id)}
+                      disabled={deploying}
+                    >
+                      {deploying ? "Deploying..." : "Deploy & expose"}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

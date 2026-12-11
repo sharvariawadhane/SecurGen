@@ -156,6 +156,15 @@ button {
   background: #223153;
 }
 
+.redeploy-button {
+  border-color: #725b27;
+  color: #fcd34d;
+}
+
+.redeploy-button:hover {
+  background: #302719;
+}
+
 /* Honeypots */
 
 .honeypot-grid {
